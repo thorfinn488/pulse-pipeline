@@ -1,0 +1,3 @@
+/rust-agent/target/
+/go-collector/pulse-collector
+/go-collector/pulse-collector.exe

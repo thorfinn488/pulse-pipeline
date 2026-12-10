@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <meta name="description" content="Pulse Pipeline live telemetry dashboard">
+  <title>Pulse Pipeline — Observability</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17243b;
+      --muted: #78859a;
+      --line: #e8edf4;
+      --panel: #fff;
+      --canvas: #f5f7fb;
+      --blue: #4169e1;
+      --blue-soft: #edf2ff;
+      --green: #15956e;
+      --green-soft: #e7f7f1;
+      --amber: #c78519;
+      --amber-soft: #fff6e6;
+      --red: #d34b55;
+      --red-soft: #fff0f0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .shell { display: grid; min-height: 100vh; grid-template-columns: 244px minmax(0, 1fr); }
+    .sidebar { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: #fff; padding: 27px 17px 18px; }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 9px 31px; font-size: 15px; font-weight: 750; letter-spacing: -.3px; }
+    .brand-mark { display: grid; width: 35px; height: 35px; place-items: center; border-radius: 11px; background: #eaf0ff; color: var(--blue); }
+    .brand-mark svg { width: 20px; height: 20px; }
+    .eyebrow { margin: 0 10px 10px; color: #9aa5b5; font-size: 10px; font-weight: 750; letter-spacing: 1.25px; text-transform: uppercase; }
+    .nav { display: grid; gap: 5px; }
+    .nav a { display: flex; align-items: center; gap: 12px; min-height: 41px; border-radius: 8px; padding: 0 11px; color: #718096; font-size: 12px; font-weight: 600; text-decoration: none; }
+    .nav a.active { background: var(--blue-soft); color: var(--blue); }
+    .nav svg { width: 16px; height: 16px; }
+    .sidebar-spacer { flex: 1; }
+    .collector-card { border: 1px solid var(--line); border-radius: 10px; padding: 13px; }
+    .collector-title { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; }
+    .collector-address { margin: 8px 0 0 18px; color: var(--muted); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .collector-foot { display: flex; align-items: center; gap: 6px; margin: 12px 0 0 18px; color: var(--green); font-size: 10px; font-weight: 700; }
+    .dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: currentColor; }
+    .collector-foot.offline { color: var(--red); }
+    .collector-foot.preview { color: var(--amber); }
+    .sidebar-footer { padding: 19px 9px 0; color: #9aa5b5; font-size: 10px; line-height: 1.6; }
+    main { min-width: 0; padding: 28px clamp(20px, 4vw, 56px) 48px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 30px; }
+    .crumb { color: #8793a7; font-size: 11px; }
+    .crumb strong { color: #3a4960; font-weight: 650; }
+    .top-actions { display: flex; align-items: center; gap: 12px; }
+    .last-updated { color: var(--muted); font-size: 10px; }
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 35px; border: 1px solid #dfe5ee; border-radius: 7px; background: #fff; padding: 0 12px; color: #384862; font-size: 11px; font-weight: 650; }
+    .button:hover { border-color: #b9c7dc; background: #fbfcff; }
+    .button svg { width: 14px; height: 14px; }
+    .button.primary { border-color: var(--blue); background: var(--blue); color: #fff; }
+    .button.primary:hover { background: #3459cb; }
+    .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 21px; }
+    h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); font-weight: 720; letter-spacing: -1.05px; }
+    .subtitle { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+    .time-range { min-height: 33px; border: 1px solid var(--line); border-radius: 7px; background: #fff; padding: 0 10px; color: #56657c; font-size: 11px; }
+    .banner { display: none; margin-bottom: 16px; border: 1px solid #f3d9a8; border-radius: 8px; background: var(--amber-soft); padding: 11px 14px; color: #7a5a20; font-size: 11px; line-height: 1.5; }
+    .banner.visible { display: block; }
+    .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+    .stat-card { min-height: 116px; padding: 16px 17px; }
+    .stat-top { display: flex; align-items: center; justify-content: space-between; color: #68778c; font-size: 11px; font-weight: 600; }
+    .stat-icon { display: grid; width: 29px; height: 29px; place-items: center; border-radius: 8px; background: var(--blue-soft); color: var(--blue); }
+    .stat-icon svg { width: 15px; height: 15px; }
+    .stat-card:nth-child(2) .stat-icon { background: var(--green-soft); color: var(--green); }
+    .stat-card:nth-child(3) .stat-icon { background: var(--amber-soft); color: var(--amber); }
+    .stat-card:nth-child(4) .stat-icon { background: #f1edff; color: #7757c7; }
+    .stat-value { margin-top: 11px; font-size: 25px; font-weight: 720; letter-spacing: -.8px; font-variant-numeric: tabular-nums; }
+    .stat-note { margin-top: 4px; color: #98a3b3; font-size: 10px; }
+    .content-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(255px, .85fr); gap: 16px; margin-bottom: 16px; }
+    .section-card { padding: 17px 18px; }
+    .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.15px; }
+    .section-description { margin: 5px 0 0; color: #8a96a8; font-size: 10px; }
+    .chart-legend { display: flex; gap: 12px; color: #7d899a; font-size: 9px; }
+    .chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .legend-dot { width: 6px; height: 6px; border-radius: 50%; }
+    .chart { display: flex; height: 125px; align-items: flex-end; gap: 7px; margin-top: 19px; border-bottom: 1px solid var(--line); padding: 0 3px; }
+    .bar-group { display: flex; height: 100%; flex: 1; align-items: flex-end; justify-content: center; gap: 3px; }
+    .bar { width: min(13px, 35%); min-height: 2px; border-radius: 3px 3px 0 0; background: #91a8f4; transition: height .25s ease; }
+    .bar.error { background: #e78589; }
+    .bar.warn { background: #f0c775; }
+    .chart-axis { display: flex; justify-content: space-between; padding: 8px 2px 0; color: #9aa5b5; font-size: 9px; }
+    .breakdown { display: grid; gap: 16px; margin-top: 23px; }
+    .breakdown-row { display: grid; grid-template-columns: 70px 1fr 30px; align-items: center; gap: 9px; color: #66748a; font-size: 10px; }
+    .breakdown-row strong { text-align: right; color: #34445c; font-size: 10px; font-variant-numeric: tabular-nums; }
+    .track { height: 6px; overflow: hidden; border-radius: 5px; background: #f0f2f6; }
+    .fill { height: 100%; min-width: 0; border-radius: inherit; background: #91a8f4; transition: width .25s ease; }
+    .fill.warn { background: #f0c775; }
+    .fill.error { background: #e78589; }
+    .feed { overflow: hidden; }
+    .feed-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 15px 18px; }
+    .feed-tools { display: flex; align-items: center; gap: 8px; }
+    .search { width: min(220px, 30vw); height: 31px; border: 1px solid var(--line); border-radius: 6px; outline: none; padding: 0 9px; color: var(--ink); font-size: 10px; }
+    .search:focus, .filter:focus { border-color: #a7b9f1; box-shadow: 0 0 0 2px #edf1ff; }
+    .filter { height: 31px; border: 1px solid var(--line); border-radius: 6px; background: #fff; padding: 0 8px; color: #596980; font-size: 10px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th { height: 35px; background: #fafbfd; color: #98a3b3; font-size: 9px; font-weight: 700; letter-spacing: .55px; text-transform: uppercase; }
+    th, td { padding: 0 18px; white-space: nowrap; }
+    td { height: 48px; border-top: 1px solid #f0f2f6; color: #56657b; font-size: 10px; }
+    td.message { max-width: 380px; overflow: hidden; color: #33425a; text-overflow: ellipsis; }
+    .level { display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; padding: 4px 6px; font-size: 9px; font-weight: 750; }
+    .level.INFO { background: var(--blue-soft); color: #4169c9; }
+    .level.WARN { background: var(--amber-soft); color: #a66c13; }
+    .level.ERROR { background: var(--red-soft); color: #bf424d; }
+    .table-empty { padding: 33px 16px; color: #8b97a8; text-align: center; font-size: 11px; }
+    .feed-footer { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 11px 17px; color: #8a96a8; font-size: 10px; }
+    .footnote { margin-top: 16px; color: #9aa5b5; text-align: center; font-size: 9px; }
+    .spin { animation: spin .75s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (max-width: 950px) {
+      .shell { grid-template-columns: 68px minmax(0, 1fr); }
+      .sidebar { align-items: center; padding-right: 9px; padding-left: 9px; }
+      .brand { padding: 0 0 29px; }
+      .brand-name, .eyebrow, .nav-label, .collector-card, .sidebar-footer { display: none; }
+      .nav a { width: 44px; justify-content: center; padding: 0; }
+      .nav svg { width: 18px; height: 18px; }
+      .content-grid { grid-template-columns: minmax(0, 1.4fr) minmax(220px, .8fr); }
+    }
+    @media (max-width: 700px) {
+      main { padding: 20px 15px 30px; }
+      .topbar { margin-bottom: 23px; }
+      .last-updated { display: none; }
+      .page-heading { align-items: flex-start; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+      .stat-card { min-height: 104px; padding: 13px; }
+      .content-grid { grid-template-columns: 1fr; gap: 10px; }
+      .chart { height: 100px; }
+      .search { width: 130px; }
+      .feed-header { align-items: flex-start; flex-direction: column; }
+      .feed-tools { width: 100%; }
+      .search { flex: 1; width: auto; }
+      th, td { padding-right: 12px; padding-left: 12px; }
+      td.message { max-width: 210px; }
+    }
+    @media (max-width: 390px) {
+      .button .refresh-label { display: none; }
+      .page-heading { flex-direction: column; }
+      .time-range { align-self: flex-end; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M3 12h4l2.2-6 4.1 12 2.4-6H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span class="brand-name">pulse<span style="color:#4169e1">.</span></span>
+      </div>
+      <p class="eyebrow">Workspace</p>
+      <nav class="nav" aria-label="Main navigation">
+        <a class="active" href="#overview" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7"/></svg>
+          <span class="nav-label">Overview</span>
+        </a>
+        <a href="#events">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span class="nav-label">Event stream</span>
+        </a>
+        <a href="#health">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5v3m0 11v3m8.5-8.5h-3m-11 0h-3m15.01-6.01-2.12 2.12M7.61 16.39l-2.12 2.12m12.02 0-2.12-2.12M7.61 7.61 5.49 5.49" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.7"/></svg>
+          <span class="nav-label">System health</span>
+        </a>
+      </nav>
+      <div class="sidebar-spacer"></div>
+      <div class="collector-card">
+        <div class="collector-title"><span class="dot" style="color:#4169e1"></span> Go collector</div>
+        <p class="collector-address" id="collector-address">127.0.0.1:8080</p>
+        <div class="collector-foot" id="collector-status"><span class="dot"></span><span>Checking connection</span></div>
+      </div>
+      <div class="sidebar-footer">Pulse Pipeline<br>Rust agent · Go collector</div>
+    </aside>
+
+    <main id="overview">
+      <header class="topbar">
+        <div class="crumb">Observability <span style="padding:0 6px;color:#c0c8d3">/</span> <strong>Overview</strong></div>
+        <div class="top-actions">
+          <span class="last-updated" id="last-updated">Waiting for collector</span>
+          <button class="button" id="refresh" type="button" aria-label="Refresh dashboard">
+            <svg id="refresh-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4.6 9a7.5 7.5 0 0 1 12.6-2.4L20 12M4 17v-5h5m10.4 3A7.5 7.5 0 0 1 6.8 17.4L4 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="refresh-label">Refresh</span>
+          </button>
+        </div>
+      </header>
+
+      <section class="page-heading">
+        <div>
+          <h1>Pipeline overview</h1>
+          <p class="subtitle">A real-time view of your telemetry ingestion system.</p>
+        </div>
+        <select class="time-range" id="time-range" aria-label="Event window">
+          <option value="50">Latest 50 events</option>
+          <option value="100" selected>Latest 100 events</option>
+          <option value="250">Latest 250 events</option>
+          <option value="500">Latest 500 events</option>
+        </select>
+      </section>
+
+      <div class="banner" id="connection-banner" role="status"></div>
+
+      <section class="stats" aria-label="Pipeline metrics">
+        <article class="card stat-card">
+          <div class="stat-top"><span>Events received</span><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M4 17V7m5 10V4m5 13V9m5 8v-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></div>
+          <div class="stat-value" id="metric-received">—</div><div class="stat-note">Since collector started</div>
+        </article>
+        <article class="card stat-card">
+          <div class="stat-top"><span>Events in view</span><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M3.5 12s3.1-6 8.5-6 8.5 6 8.5 6-3.1 6-8.5 6-8.5-6-8.5-6Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.5" stroke="currentColor" stroke-width="1.8"/></svg></span></div>
+          <div class="stat-value" id="metric-visible">—</div><div class="stat-note">Currently retained in buffer</div>
+        </article>
+        <article class="card stat-card">
+          <div class="stat-top"><span>Events dropped</span><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 8v5m0 3h.01M10.3 4.6 2.9 17.4a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+          <div class="stat-value" id="metric-dropped">—</div><div class="stat-note" id="drop-note">Bounded queue backpressure</div>
+        </article>
+        <article class="card stat-card">
+          <div class="stat-top"><span>Batches processed</span><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.8"/><rect x="14" y="4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="14" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.8"/><rect x="14" y="14" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.8"/></svg></span></div>
+          <div class="stat-value" id="metric-batches">—</div><div class="stat-note">Handled by Go worker pool</div>
+        </article>
+      </section>
+
+      <section class="content-grid" aria-label="Event analytics">
+        <article class="card section-card">
+          <div class="section-heading">
+            <div><h2>Event activity</h2><p class="section-description">Level distribution across the current event window</p></div>
+            <div class="chart-legend" aria-label="Event level legend">
+              <span><i class="legend-dot" style="background:#91a8f4"></i>Info</span>
+              <span><i class="legend-dot" style="background:#f0c775"></i>Warn</span>
+              <span><i class="legend-dot" style="background:#e78589"></i>Error</span>
+            </div>
+          </div>
+          <div class="chart" id="activity-chart" role="img" aria-label="Event counts by log level"></div>
+          <div class="chart-axis"><span>Older events</span><span>Most recent</span></div>
+        </article>
+        <article class="card section-card" id="health">
+          <div class="section-heading"><div><h2>Log levels</h2><p class="section-description">Events in the current window</p></div></div>
+          <div class="breakdown" id="breakdown"></div>
+        </article>
+      </section>
+
+      <section class="card feed" id="events">
+        <div class="feed-header">
+          <div><h2>Recent events</h2><p class="section-description" id="feed-subtitle">Live events from your Rust agent</p></div>
+          <div class="feed-tools">
+            <input class="search" id="search" type="search" placeholder="Search events…" aria-label="Search events">
+            <select class="filter" id="level-filter" aria-label="Filter by severity">
+              <option value="">All levels</option><option value="INFO">Info</option><option value="WARN">Warning</option><option value="ERROR">Error</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Level</th><th>Message</th><th>Source</th><th>Time</th></tr></thead>
+            <tbody id="events-body"><tr><td class="table-empty" colspan="4">Connecting to the collector…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="feed-footer"><span id="event-count">No events loaded</span><span>Auto-refreshes every 3 seconds</span></div>
+      </section>
+      <p class="footnote">Pulse Pipeline &nbsp;·&nbsp; Rust edge agent + Go collector &nbsp;·&nbsp; Metrics reset when the collector restarts</p>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const $ = (selector) => document.querySelector(selector);
+      const state = {
+        events: [],
+        preview: new URLSearchParams(window.location.search).get("preview") === "1",
+        timer: null,
+        requestInProgress: false
+      };
+      const number = new Intl.NumberFormat();
+      const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+
+      function eventTime(value) {
+        const numeric = Number(value);
+        const date = Number.isFinite(numeric)
+          ? new Date(numeric < 100000000000 ? numeric * 1000 : numeric)
+          : new Date(value);
+        return Number.isNaN(date.getTime())
+          ? String(value || "—")
+          : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      }
+
+      function setConnection(online, message = "", label = "") {
+        const status = $("#collector-status");
+        status.classList.toggle("offline", !online);
+        status.classList.toggle("preview", state.preview);
+        status.innerHTML = `<span class="dot"></span><span>${escapeHTML(label || (online ? "Connected" : "Disconnected"))}</span>`;
+        const banner = $("#connection-banner");
+        banner.classList.toggle("visible", !online);
+        banner.textContent = message;
+        $("#last-updated").textContent = online
+          ? state.preview
+            ? "Sample preview · not live"
+            : `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+          : "Collector unavailable";
+      }
+
+      function renderBreakdown() {
+        const counts = { INFO: 0, WARN: 0, ERROR: 0 };
+        state.events.forEach((event) => {
+          const level = String(event.level || "INFO").toUpperCase();
+          counts[level] = (counts[level] || 0) + 1;
+        });
+        const total = state.events.length;
+        const rows = [
+          ["INFO", "Informational", "info"],
+          ["WARN", "Warnings", "warn"],
+          ["ERROR", "Errors", "error"]
+        ];
+        const exactPercentages = rows.map(([key]) => total ? (counts[key] || 0) / total * 100 : 0);
+        const percentages = exactPercentages.map(Math.floor);
+        let remaining = total ? 100 - percentages.reduce((sum, value) => sum + value, 0) : 0;
+        const remainderOrder = exactPercentages
+          .map((value, index) => ({ index, fraction: value - percentages[index] }))
+          .sort((left, right) => right.fraction - left.fraction);
+        for (let index = 0; index < remaining; index += 1) {
+          percentages[remainderOrder[index].index] += 1;
+        }
+        $("#breakdown").innerHTML = rows.map(([key, label, style], index) => {
+          const count = counts[key] || 0;
+          const percent = percentages[index];
+          return `<div class="breakdown-row"><span>${label}</span><div class="track"><div class="fill ${style}" style="width:${percent}%"></div></div><strong>${percent}%</strong></div>`;
+        }).join("");
+
+        const bins = Array.from({ length: 16 }, () => ({ INFO: 0, WARN: 0, ERROR: 0 }));
+        state.events.forEach((event, index) => {
+          const bin = Math.min(15, Math.floor(index / Math.max(1, state.events.length) * 16));
+          const level = String(event.level || "INFO").toUpperCase();
+          bins[bin][level] = (bins[bin][level] || 0) + 1;
+        });
+        const max = Math.max(1, ...bins.map((bin) => bin.INFO + bin.WARN + bin.ERROR));
+        $("#activity-chart").innerHTML = bins.map((bin) => {
+          const height = (count) => count ? Math.max(4, count / max * 100) : 2;
+          return `<div class="bar-group" title="${bin.INFO} info · ${bin.WARN} warning · ${bin.ERROR} error"><i class="bar" style="height:${height(bin.INFO)}%"></i><i class="bar warn" style="height:${height(bin.WARN)}%"></i><i class="bar error" style="height:${height(bin.ERROR)}%"></i></div>`;
+        }).join("");
+      }
+
+      function renderEvents() {
+        const level = $("#level-filter").value;
+        const query = $("#search").value.trim().toLowerCase();
+        const events = state.events.filter((event) => {
+          const matchesLevel = !level || String(event.level).toUpperCase() === level;
+          const haystack = `${event.message || ""} ${event.source || ""} ${event.level || ""}`.toLowerCase();
+          return matchesLevel && haystack.includes(query);
+        });
+        const body = $("#events-body");
+        if (!events.length) {
+          body.innerHTML = `<tr><td class="table-empty" colspan="4">${state.events.length ? "No events match these filters." : "No events yet. Start the Rust agent or append a line to the tailed file."}</td></tr>`;
+        } else {
+          body.innerHTML = events.slice(-100).reverse().map((event) => {
+            const level = String(event.level || "INFO").toUpperCase();
+            const safeLevel = ["INFO", "WARN", "ERROR"].includes(level) ? level : "INFO";
+            return `<tr><td><span class="level ${safeLevel}">${safeLevel}</span></td><td class="message" title="${escapeHTML(event.message || "")}">${escapeHTML(event.message || "")}</td><td>${escapeHTML(event.source || "—")}</td><td>${escapeHTML(eventTime(event.timestamp))}</td></tr>`;
+          }).join("");
+        }
+        $("#event-count").textContent = `${number.format(events.length)} matching event${events.length === 1 ? "" : "s"}`;
+        $("#feed-subtitle").textContent = `${number.format(state.events.length)} most recent events from your Rust agent`;
+        $("#metric-visible").textContent = number.format(state.events.length);
+      }
+
+      function parseMetrics(text) {
+        const values = {};
+        text.split(/\r?\n/).forEach((line) => {
+          const match = line.match(/^(pulse_[a-z_]+)\s+([0-9.eE+-]+)$/);
+          if (match) values[match[1]] = Number(match[2]);
+        });
+        return values;
+      }
+
+      async function refresh() {
+        if (state.requestInProgress) return;
+        state.requestInProgress = true;
+        $("#refresh-icon").classList.add("spin");
+        try {
+          if (state.preview) {
+            const now = Math.floor(Date.now() / 1000);
+            const examples = [
+              ["INFO", "collector listening on :9000", "collector"],
+              ["INFO", "connected to collector at 127.0.0.1:9000", "rust-agent-1"],
+              ["INFO", "batch accepted · 5 events", "collector"],
+              ["WARN", "retrying temporary connection", "app.log"],
+              ["INFO", "request completed · GET /healthz · 200", "collector"],
+              ["ERROR", "database connection timeout after 3s", "api-server.log"],
+              ["INFO", "connection recovered after retry", "rust-agent-1"],
+              ["INFO", "batch accepted · 12 events", "collector"],
+              ["WARN", "queue depth reached 64%", "collector"],
+              ["INFO", "request completed · GET /logs · 200", "collector"],
+              ["ERROR", "upstream returned unexpected status 502", "gateway.log"],
+              ["INFO", "batch accepted · 8 events", "collector"],
+              ["INFO", "worker pool healthy · 4 workers active", "collector"],
+              ["WARN", "request latency above 250ms", "api-server.log"],
+              ["INFO", "request completed · GET /metrics · 200", "collector"],
+              ["INFO", "heartbeat received", "rust-agent-1"]
+            ];
+            state.events = examples.map(([level, message, source], index) => ({
+              timestamp: String(now - (examples.length - index) * 17),
+              level,
+              message,
+              source
+            }));
+            $("#metric-received").textContent = number.format(2846);
+            $("#metric-dropped").textContent = number.format(3);
+            $("#metric-batches").textContent = number.format(412);
+            $("#drop-note").textContent = "Sample counter · preview only";
+            setConnection(true, "", "Sample preview");
+            $("#connection-banner").textContent = "Preview mode: sample events and counters are illustrative, not connected to the collector.";
+            $("#connection-banner").classList.add("visible");
+            document.querySelector(".feed-footer span:last-child").textContent = "Sample data · not connected to a collector";
+            renderBreakdown();
+            renderEvents();
+            return;
+          }
+          const limit = $("#time-range").value;
+          const [healthResponse, logsResponse, metricsResponse] = await Promise.all([
+            fetch("/healthz", { cache: "no-store" }),
+            fetch(`/logs?limit=${encodeURIComponent(limit)}`, { cache: "no-store" }),
+            fetch("/metrics", { cache: "no-store" })
+          ]);
+          if (!healthResponse.ok || !logsResponse.ok || !metricsResponse.ok) {
+            throw new Error(`Collector returned HTTP ${!healthResponse.ok ? healthResponse.status : !logsResponse.ok ? logsResponse.status : metricsResponse.status}`);
+          }
+          const [logs, metricsText] = await Promise.all([logsResponse.json(), metricsResponse.text()]);
+          if (!Array.isArray(logs)) throw new Error("The collector returned an invalid events response.");
+          state.events = logs;
+          const metrics = parseMetrics(metricsText);
+          $("#metric-received").textContent = number.format(metrics.pulse_events_received_total || 0);
+          $("#metric-dropped").textContent = number.format(metrics.pulse_events_dropped_total || 0);
+          $("#metric-batches").textContent = number.format(metrics.pulse_batches_processed_total || 0);
+          $("#drop-note").textContent = metrics.pulse_events_dropped_total
+            ? "Some batches dropped under backpressure"
+            : "No queue drops reported";
+          setConnection(true);
+          document.querySelector(".feed-footer span:last-child").textContent = "Auto-refreshes every 3 seconds";
+          renderBreakdown();
+          renderEvents();
+        } catch (error) {
+          setConnection(false, `Can't reach the live collector: ${error.message} Start it with go run . from the go-collector folder, then refresh this page.`);
+        } finally {
+          state.requestInProgress = false;
+          $("#refresh-icon").classList.remove("spin");
+        }
+      }
+
+      $("#refresh").addEventListener("click", refresh);
+      $("#time-range").addEventListener("change", refresh);
+      $("#level-filter").addEventListener("change", renderEvents);
+      $("#search").addEventListener("input", renderEvents);
+      $("#collector-address").textContent = window.location.host || "127.0.0.1:8080";
+      refresh();
+      if (!state.preview) state.timer = window.setInterval(refresh, 3000);
+    })();
+  </script>
+</body>
+</html>

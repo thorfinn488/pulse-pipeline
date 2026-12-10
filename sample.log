@@ -1,0 +1,3 @@
+2026-12-10T00:00:00Z INFO pipeline started
+2026-12-10T00:00:01Z WARN retrying temporary connection
+2026-12-10T00:00:02Z ERROR example failure for the demo
